@@ -1,0 +1,94 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--iron:#1d2b3a;--chalk:#eef1f4;--card:#fff;--ok:#1f8a5b;--late:#c8323c;--plate:#f2b705}
+*{box-sizing:border-box;font-family:sans-serif}body{margin:0;background:var(--chalk);color:var(--iron);padding-bottom:80px}
+header{background:var(--iron);color:#fff;padding:14px;border-bottom:6px solid var(--plate)}h1{font-size:20px;margin:0 0 10px}
+#stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}#stats b{display:block;font-size:22px}
+main{padding:10px}input,select,button{font-size:16px;padding:10px;border:1px solid #bcc5cf;border-radius:6px;background:#fff;color:var(--iron)}
+input,select{width:100%;margin:4px 0}button.p{background:var(--iron);color:#fff}.row{display:flex;gap:6px;flex-wrap:wrap}.row>*{flex:1}
+.on{background:var(--plate)}.m{display:flex;gap:10px;align-items:center;background:var(--card);padding:10px;margin-top:8px;border-inline-start:8px solid var(--ok);border-radius:4px}
+.m.x{border-color:var(--late)}img{width:64px;height:64px;object-fit:cover;border-radius:50%;background:#dde3e9}
+#add{position:fixed;bottom:16px;left:16px;box-shadow:0 3px 8px #0005}dialog{width:94%;border:0;border-radius:10px;padding:14px}label{display:block;margin-top:6px}
+</style></head><body>
+<header><h1>مشتركو الصالة</h1><div id="stats"></div></header>
+<main>
+<input id="q" type="search" placeholder="ابحث بالاسم أو الهاتف">
+<div class="row" id="tabs"><button data-t="all" class="on">الكل</button><button data-t="on">النشطون</button><button data-t="off">المنتهون</button><button data-t="due">حسب التاريخ</button></div>
+<div id="due" class="row" hidden><input id="day" type="date"><select id="win"><option value="0">في هذا اليوم</option><option value="3">خلال 3 أيام</option><option value="7">خلال 7 أيام</option></select></div>
+<div id="list"></div>
+<div class="row" style="margin-top:20px"><button id="exp">تصدير نسخة</button><button id="imp">استيراد نسخة</button></div>
+<input id="file" type="file" hidden>
+</main>
+<button id="add" class="p">+ إضافة مشترك</button>
+<dialog id="dlg"></dialog>
+<script>
+const $=i=>document.getElementById(i),T={d:'يومي',m:'شهري',q:'ربع سنوي',y:'سنوي'};
+let db,all=[],tab='all';
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),today=()=>iso(new Date());
+const days=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
+const plus=(s,n)=>new Date(Date.parse(s)+n*864e5).toISOString().slice(0,10);
+function end(s,t){if(t=='d')return s;let[y,m,d]=s.split('-').map(Number);m+={m:1,q:3,y:12}[t];
+ const last=new Date(Date.UTC(y,m,0)).getUTCDate();return new Date(Date.UTC(y,m-1,Math.min(d,last))).toISOString().slice(0,10)}
+const cur=m=>m.h[m.h.length-1];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const pic=p=>/^data:image\//.test(p)?esc(p):'';
+const store=w=>db.transaction('m',w?'readwrite':'readonly').objectStore('m');
+function load(){store().getAll().onsuccess=e=>{all=e.target.result;draw()}}
+function put(m){const s=store(1);s.put(m);s.transaction.oncomplete=load;s.transaction.onabort=()=>alert('تعذّر الحفظ')}
+function status(m){const n=days(today(),cur(m).end);return n<0?'متأخر '+(-n)+' يوم':n?'باقي '+n+' يوم':'ينتهي اليوم'}
+function draw(){
+ const t=today(),on=all.filter(m=>cur(m).end>=t),month=t.slice(0,7);
+ const income=all.flatMap(m=>m.h).filter(h=>h.paid.startsWith(month)).reduce((s,h)=>s+h.amount,0);
+ $('stats').innerHTML=[['الإجمالي',all.length],['النشطون',on.length],['المنتهون',all.length-on.length],['إيرادات الشهر',income.toLocaleString('en')]].map(x=>`<div>${x[0]}<b>${x[1]}</b></div>`).join('');
+ const q=$('q').value.trim().toLowerCase(),d=$('day').value,w=+$('win').value;
+ const L=all.filter(m=>{const e=cur(m).end;return (m.name.toLowerCase().includes(q)||m.phone.includes(q))&&
+  (tab=='all'||tab=='on'&&e>=t||tab=='off'&&e<t||tab=='due'&&e>=d&&e<=plus(d,w))}).sort((a,b)=>cur(a).end.localeCompare(cur(b).end));
+ $('list').innerHTML=L.map(m=>`<div class="m ${cur(m).end<t?'x':''}" data-id="${esc(m.id)}"><img src="${pic(m.photo)}" alt=""><div><b>${esc(m.name)}</b><br>${esc(m.phone)}<br>${T[cur(m).type]}، ${status(m)}</div></div>`).join('')||'<p>لا يوجد مشتركون هنا.</p>';
+}
+function show(html){$('dlg').innerHTML=html+'<button onclick="dlg.close()">إغلاق</button>';if(!$('dlg').open)$('dlg').showModal()}
+function profile(m){
+ show(`<img src="${pic(m.photo)}" style="width:140px;height:140px"><h2>${esc(m.name)}</h2><p><a href="tel:${esc(m.phone)}">${esc(m.phone)}</a><br>${status(m)}</p>
+ <div class="row"><button class="p" id="ren">تجديد الاشتراك</button><button id="ed">تعديل</button><button id="del" style="color:var(--late)">حذف</button></div>
+ <h3>سجل الاشتراكات</h3>${m.h.slice().reverse().map(h=>`<p>${T[h.type]}: ${h.amount}<br>من ${h.start} إلى ${h.end}</p>`).join('')}`);
+ $('ren').onclick=()=>form(m,true);$('ed').onclick=()=>form(m);
+ $('del').onclick=()=>{if(confirm('حذف المشترك وسجله نهائياً؟')){const s=store(1);s.delete(m.id);s.transaction.oncomplete=()=>{$('dlg').close();load()}}};
+}
+function form(m,renew){
+ const c=m?cur(m):{type:'m',amount:'',start:today()};let photo=m?m.photo:'';
+ const start=renew?(c.end>=today()?plus(c.end,c.type=='d'?1:0):today()):c.start;
+ show(`<h3>${renew?'تجديد الاشتراك':m?'تعديل مشترك':'مشترك جديد'}</h3><div ${renew?'hidden':''}>
+ <input id="n" placeholder="الاسم الثلاثي" value="${m?esc(m.name):''}"><input id="ph" type="tel" placeholder="رقم الهاتف" value="${m?esc(m.phone):''}">
+ <img id="pv" src="${pic(photo)}" alt=""><label>التقاط بالكاميرا<input id="cam" type="file" accept="image/*" capture="environment"></label><label>اختيار من المعرض<input id="gal" type="file" accept="image/*"></label></div>
+ <select id="ty">${Object.keys(T).map(k=>`<option value="${k}" ${k==c.type?'selected':''}>${T[k]}</option>`).join('')}</select>
+ <input id="am" type="number" min="0" inputmode="decimal" placeholder="المبلغ المدفوع" value="${c.amount}">
+ <label>تاريخ البدء<input id="st" type="date" value="${start}"></label><p id="en"></p><button class="p" id="ok">حفظ</button> `);
+ const calc=()=>$('en').textContent=$('st').value?'تاريخ الانتهاء: '+end($('st').value,$('ty').value):'';
+ $('ty').onchange=$('st').onchange=calc;calc();
+ $('cam').onchange=$('gal').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{
+  const k=Math.min(1,480/Math.max(i.width,i.height)),v=document.createElement('canvas');v.width=i.width*k;v.height=i.height*k;
+  v.getContext('2d').drawImage(i,0,0,v.width,v.height);photo=$('pv').src=v.toDataURL('image/jpeg',.8);URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(f)};
+ $('ok').onclick=()=>{
+  const name=$('n').value.trim(),phone=$('ph').value.trim(),s=$('st').value,amount=+$('am').value,type=$('ty').value;
+  if(!name||!phone||!s||$('am').value===''||amount<0)return alert('أكمل جميع الحقول');
+  const first=s<today()?s:today();
+  const r={type,amount,start:s,end:end(s,type),paid:renew?today():!m||m.h.length==1?first:c.paid};
+  const x={id:m?m.id:Date.now().toString(36),name,phone,photo,h:m?m.h.slice():[]};
+  if(renew||!m)x.h.push(r);else x.h[x.h.length-1]=r;
+  put(x);$('dlg').close();
+ };
+}
+$('add').onclick=()=>form();
+$('list').onclick=e=>{const c=e.target.closest('.m');if(c)profile(all.find(m=>m.id==c.dataset.id))};
+$('tabs').onclick=e=>{if(!e.target.dataset.t)return;tab=e.target.dataset.t;[...$('tabs').children].forEach(b=>b.classList.toggle('on',b==e.target));$('due').hidden=tab!='due';draw()};
+$('q').oninput=$('day').onchange=$('win').onchange=draw;$('day').value=today();
+$('exp').onclick=()=>Android.save(JSON.stringify({v:1,members:all}),'gym-backup-'+today()+'.json');
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{
+ const a=JSON.parse(await f.text()).members;
+ if(!a.every(m=>m.id&&typeof m.name=='string'&&typeof m.phone=='string'&&m.h.length&&m.h.every(h=>T[h.type]&&typeof h.amount=='number'&&[h.start,h.end,h.paid].every(d=>/^\d{4}-\d\d-\d\d$/.test(d)))))throw 0;
+ if(!confirm('سيتم استبدال البيانات الحالية بـ '+a.length+' مشترك. متابعة؟'))return;
+ const s=store(1);s.clear();a.forEach(m=>s.put(m));s.transaction.oncomplete=load;
+}catch(x){alert('ملف النسخة غير صالح')}};
+const o=indexedDB.open('gym',1);o.onupgradeneeded=()=>o.result.createObjectStore('m',{keyPath:'id'});o.onsuccess=()=>{db=o.result;load()};
+document.addEventListener('visibilitychange',()=>db&&load());
+</script></body></html>
